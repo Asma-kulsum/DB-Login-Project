@@ -4,7 +4,7 @@ A beginner-friendly full-stack account application with registration, login
 activity tracking, a dedicated Admin Section, and a private SQL workspace. The
 frontend is React and Vite; the backend is FastAPI, SQLAlchemy, and SQLite.
 Passwords are hashed before storage. Registration and login confirmations are
-shown in the app without sending email or SMS.
+shown in the app, with optional email delivery through Gmail SMTP.
 
 ## Technology stack
 
@@ -16,7 +16,7 @@ shown in the app without sending email or SMS.
 | Database | SQLite by default; other SQLAlchemy-compatible databases require a driver |
 | Authentication | bcrypt password hashing, PyJWT bearer tokens |
 | Configuration | `python-dotenv` loads `.env` |
-| Optional notification utilities | SMTP and AWS SNS helpers are not called by the auth routes |
+| Notifications | Optional EmailJS browser notifications or Gmail SMTP confirmations; optional AWS SNS helper |
 
 SQLite is included with Python. The default setup needs no separate database
 server, AWS account, or SMTP account.
@@ -30,7 +30,7 @@ server, AWS account, or SMTP account.
 - `backend/auth.py` hashes passwords and verifies login credentials.
 - `backend/tokens.py` creates and validates JWT access tokens.
 - `backend/workspace.py` runs restricted SQL in each user's private SQLite file.
-- `backend/notifications.py` contains optional SMTP/AWS SNS helpers; auth confirmations are in-app only.
+- `backend/notifications.py` sends optional Gmail SMTP confirmations in background tasks and contains an optional AWS SNS helper.
 - `backend/rate_limiter.py` limits repeated failed login attempts in this app process.
 - `backend/tests/` contains the Python `unittest` suite.
 - `backend/requirements.txt` lists Python dependencies.
@@ -84,10 +84,35 @@ example placeholder. Keep `.env` private and never commit real secrets.
 | `ADMIN_EMAIL` | No | Empty | If explicitly set, this email is promoted to administrator at startup, registration, or successful login. |
 | `DATABASE_URL` | No | `sqlite:///./users.db` | SQLAlchemy database connection. The relative SQLite path is based on the backend working directory. |
 | `SMS_DEFAULT_COUNTRY_CODE` | No | `+91` | Country prefix stored with the registered mobile number. |
+| `SMTP_HOST` | No | `smtp.gmail.com` | Gmail SMTP server address. |
+| `SMTP_PORT` | No | `587` | SMTP submission port using STARTTLS. |
+| `SMTP_USER` | No | Empty | Gmail address used to authenticate and receive confirmations. |
+| `SMTP_PASSWORD` | No | Empty | 16-character Gmail App Password; never use your account password. |
+| `SMTP_FROM_EMAIL` | No | `SMTP_USER` | Sender address for confirmation messages. |
 
 Admin promotion is disabled when `ADMIN_EMAIL` is empty. To enable it, set
 `ADMIN_EMAIL=admin@example.com` (or your chosen account address) in `.env`.
-Registration and login confirmations remain in-app only.
+To enable registration and login confirmation emails, set `SMTP_USER` to your
+Gmail address and `SMTP_PASSWORD` to a 16-character Gmail App Password. Leave
+both values blank to safely skip email delivery in local or test mode;
+`SMTP_FROM_EMAIL` defaults to `SMTP_USER`.
+
+### Browser email notifications with EmailJS
+
+EmailJS can send registration and login confirmations directly from the
+frontend without configuring backend SMTP. Set up the EmailJS template to use
+the `to_email`, `event_type`, and `timestamp` template parameters.
+
+1. Create a free EmailJS account, then add an email service and a template.
+   Set the template's recipient to `{{to_email}}` and use `{{event_type}}` and
+   `{{timestamp}}` in the message.
+2. Copy `frontend/.env.example` to `frontend/.env`, then fill in the EmailJS
+   Service ID, Template ID, and Public Key. These frontend variables are
+   public; do not put private credentials in them.
+3. Restart the Vite development server and register or log in again. EmailJS
+   sends confirmations to the account's registered email. Leave all three
+   values blank to skip browser email safely. If backend SMTP is also
+   configured, both providers can send a confirmation.
 
 ## Install and run the backend
 
@@ -147,7 +172,8 @@ Run `deactivate` to leave the Python virtual environment.
 3. Submit the form and confirm the success message appears in the app.
 4. Sign in with the registered email or mobile number and password. Each
    successful login is recorded. Normal accounts open the User Workspace;
-   administrator accounts open the Admin Section. No email or SMS is sent.
+   administrator accounts open the Admin Section. Email is sent only when
+   EmailJS or SMTP is configured; SMS is not sent.
 5. Try a wrong password or duplicate registration to see the validation errors.
 6. In the workspace, run the prefilled `CREATE TABLE notes ...` example, then:
 
@@ -172,19 +198,19 @@ The role is loaded from the persisted account and cannot be selected by the
 client.
 
 An administrator is promoted only when `ADMIN_EMAIL` is explicitly configured.
-Admins are routed to the separate `/admin` Admin Section; regular users are
-routed to the `/workspace` User Workspace. A non-admin visiting `/admin` is
-redirected to `/workspace`. Admins can use the top-bar **User Workspace** link
-to open their own isolated workspace, and can return with **Admin Section**.
+Admins are routed to the `/admin` Administrator Section; regular users are
+routed to the `/workspace` User Section. A non-admin visiting `/admin` is
+redirected to `/workspace`. The sections use separate full-screen layouts and
+do not link to each other in their navigation.
 
 `GET /admin/users` returns all accounts ordered by last-login time descending,
 with accounts that have never logged in last. Add
 `?logged_in_only=true` to return only accounts with a recorded login. The
-Admin Section summarizes total accounts, logged-in users, and active admins,
-and shows each account's ID, email, mobile, role, login count, and last-login
-time. `POST /admin/users/{user_id}/role` promotes or demotes another account.
-Both routes verify the administrator's current persisted role; the dashboard
-disables role changes on the signed-in administrator's own account.
+Administrator Section summarizes total registered users, logged-in users, and
+active admins, and shows each account's ID, email, mobile, role, login count,
+and last-login time. `POST /admin/users/{user_id}/role` promotes or demotes
+another account. Both routes verify the administrator's current persisted role;
+the dashboard disables role changes on the signed-in administrator's own account.
 
 Registration stores the 10-digit `mobile` login value and its country-prefixed
 form as `phone_number`. Existing users receive a default `user` role during
@@ -209,12 +235,14 @@ The backend creates a separate SQLite database at
 signed token, not a request parameter. Workspace endpoints require
 `Authorization: Bearer <access-token>`.
 
-The `/workspace` User Section fills the browser viewport. Its 56-pixel top bar
-shows the signed-in account and active `user_<id>.db` file. The table explorer
-is in a 260-pixel sidebar; the main area stacks the SQL editor above the
-results pane. The editor takes about 45% of that area and the results pane the
-remaining 55%. Use **Run Query** or press `Ctrl+Enter` (`Cmd+Enter` on macOS).
-On narrow screens the table explorer stacks above the editor and results.
+The `/workspace` User Section is a full-screen SQL Studio. Its 50-pixel top
+bar shows the signed-in account, active `user_<id>.db` file, and the
+`Max 200 rows · 2s timeout` limits. The table explorer is in a 260-pixel
+sidebar; the main area stacks a line-numbered SQL editor above the scrollable
+results pane. The editor takes 46% of that area and the results pane the
+remaining 54%. Results include row numbers, `NULL` badges, and elapsed request
+time. Use **Run Query** or press `Ctrl+Enter` (`Cmd+Enter` on macOS). On narrow
+screens the table explorer stacks above the editor and results.
 
 The editor accepts one statement at a time: `SELECT`, `CREATE`, `ALTER`, `DROP`,
 `INSERT`, `UPDATE`, or `DELETE`. SQL comments are ignored during validation.
@@ -255,5 +283,5 @@ python3 -m unittest discover -s backend/tests -v
 
 The suite covers JWT startup validation, login activity tracking and migration,
 admin filtering and authorization, workspace isolation and sandbox restrictions,
-in-app confirmations, and rate limiting. Notification utility tests use mocks
-and do not send real messages.
+in-app confirmations, optional SMTP email tasks, and rate limiting. Notification
+tests mock provider calls and do not send real messages.

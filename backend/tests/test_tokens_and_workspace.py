@@ -185,7 +185,7 @@ class WorkspaceTests(unittest.TestCase):
             os.environ,
             {
                 "SMTP_USER": "alerts@example.test",
-                "SMTP_PASS": "smtp-secret",
+                "SMTP_PASSWORD": "smtp-secret",
                 "AWS_REGION": "ap-south-1",
             },
             clear=True,
@@ -204,7 +204,7 @@ class WorkspaceTests(unittest.TestCase):
             "SMTP_HOST": "smtp.gmail.com",
             "SMTP_PORT": "587",
             "SMTP_USER": "alerts@example.test",
-            "SMTP_PASS": "REPLACE_WITH_NEW_16_CHAR_GMAIL_APP_PASSWORD",
+            "SMTP_PASSWORD": "REPLACE_WITH_NEW_16_CHAR_GMAIL_APP_PASSWORD",
             "SMTP_FROM_EMAIL": "alerts@example.test",
             "SMTP_USE_STARTTLS": "true",
             "AWS_REGION": "REPLACE_WITH_AWS_REGION",
@@ -242,6 +242,8 @@ class WorkspaceTests(unittest.TestCase):
                     "/* leading comment */ ATTACH DATABASE 'other.db' AS other"
                 )
             with self.assertRaises(sqlite3.DatabaseError):
+                connection.execute("SELECT load_extension('extension')")
+            with self.assertRaises(sqlite3.DatabaseError):
                 connection.execute("BEGIN")
         finally:
             connection.close()
@@ -253,15 +255,29 @@ class WorkspaceTests(unittest.TestCase):
                 1, "/* leading comment */ ATTACH DATABASE 'other.db' AS other"
             )
 
+    def test_authorizer_allows_safe_builtin_functions(self) -> None:
+        result = workspace.execute_user_sql(
+            1, "SELECT lower('HELLO'), coalesce(NULL, 'value'), length('abc')"
+        )
+
+        self.assertEqual(result.rows, [["hello", "value", 3]])
+
     def test_workspace_rejects_writes_when_database_exceeds_storage_cap(self) -> None:
         database_path = workspace.workspace_database_path(1)
         database_path.parent.mkdir(parents=True, exist_ok=True)
         database_path.write_bytes(b"x" * (workspace._MAX_WORKSPACE_SIZE_BYTES + 1))
 
-        with self.assertRaisesRegex(ValueError, "5 MB storage limit"):
-            workspace.execute_user_sql(
-                1, "CREATE TABLE too_large (value TEXT)"
-            )
+        for statement in (
+            "INSERT INTO too_large (value) VALUES ('x')",
+            "UPDATE too_large SET value = 'x'",
+            "DELETE FROM too_large",
+            "CREATE TABLE too_large (value TEXT)",
+            "ALTER TABLE too_large ADD COLUMN other TEXT",
+            "DROP TABLE too_large",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaisesRegex(ValueError, "5 MB storage limit"):
+                    workspace.execute_user_sql(1, statement)
 
     def test_comments_are_ignored_when_checking_statement_count(self) -> None:
         result = workspace.execute_user_sql(

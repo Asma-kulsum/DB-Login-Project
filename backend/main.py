@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Engine
@@ -24,7 +24,12 @@ from database import (
     promote_admin_account,
 )
 from models import User
-from notifications import phone_number_from_mobile
+from notifications import (
+    get_notification_configuration,
+    phone_number_from_mobile,
+    send_login_email,
+    send_registration_email,
+)
 from rate_limiter import LoginAttemptLimiter
 from schemas import (
     AdminUserResponse,
@@ -52,15 +57,27 @@ login_attempt_limiter = LoginAttemptLimiter()
 
 
 def _in_app_confirmation_status() -> LoginNotificationStatus:
-    def channel_status() -> LoginChannelStatus:
+    email_configured = get_notification_configuration()["emailConfigured"]
+    email_status = LoginChannelStatus(
+        configured=email_configured,
+        sent=False,
+        status="Queued" if email_configured else "Not Configured",
+        message=(
+            "Email confirmation queued for background delivery."
+            if email_configured
+            else "Email skipped; configure SMTP credentials to enable delivery."
+        ),
+    )
+
+    def sms_status() -> LoginChannelStatus:
         return LoginChannelStatus(
             configured=False,
             sent=False,
             status="In-App Only",
-            message="Confirmation is shown in the app; no email or SMS was sent.",
+            message="Confirmation is shown in the app; no SMS was sent.",
         )
 
-    return LoginNotificationStatus(email=channel_status(), sms=channel_status())
+    return LoginNotificationStatus(email=email_status, sms=sms_status())
 
 
 Base.metadata.create_all(bind=engine)
@@ -154,7 +171,9 @@ def health_check() -> dict[str, str]:
     status_code=status.HTTP_201_CREATED,
 )
 def register_user(
-    payload: RegisterRequest, db: Session = Depends(get_db)
+    payload: RegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
 ) -> MessageResponse:
     try:
         phone_number = phone_number_from_mobile(payload.mobile)
@@ -180,14 +199,15 @@ def register_user(
             detail="An account with this mobile number already exists.",
         )
 
-    user = User(
+    registered_at = datetime.now(timezone.utc)
+    new_user = User(
         email=payload.email,
         mobile=payload.mobile,
         phone_number=phone_number,
         password_hash=hash_password(payload.password),
         role="admin" if _is_admin_email(payload.email) else "user",
     )
-    db.add(user)
+    db.add(new_user)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -198,8 +218,10 @@ def register_user(
             detail="An account with this email or mobile number already exists.",
         ) from exc
 
+    background_tasks.add_task(send_registration_email, new_user.email, registered_at)
     return MessageResponse(
         message="Registration successful.",
+        registered_at=registered_at,
         notifications=_in_app_confirmation_status(),
     )
 
@@ -208,6 +230,7 @@ def register_user(
 def login_user(
     payload: LoginRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> LoginResponse:
     client_host = request.client.host if request.client else "unknown"
@@ -230,11 +253,13 @@ def login_user(
 
     if _is_admin_email(user.email) and user.role != "admin":
         user.role = "admin"
-    user.last_login_at = datetime.now(timezone.utc)
+    logged_in_at = datetime.now(timezone.utc)
+    user.last_login_at = logged_in_at
     user.login_count = (user.login_count or 0) + 1
     db.commit()
     db.refresh(user)
 
+    background_tasks.add_task(send_login_email, user.email, logged_in_at)
     access_token = create_access_token(user.id, user.role)
     login_attempt_limiter.clear(attempt_key)
 
@@ -246,6 +271,7 @@ def login_user(
         phone_number=user.phone_number,
         role=user.role,
         created_at=user.created_at,
+        logged_in_at=logged_in_at,
         notifications=_in_app_confirmation_status(),
         access_token=access_token,
         expires_in=ACCESS_TOKEN_MINUTES * 60,

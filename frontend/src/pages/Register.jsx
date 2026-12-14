@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Feedback from "../components/Feedback.jsx";
 import { postJson } from "../components/api.js";
+import { sendAuthEmailNotification } from "../components/emailNotifier.js";
 
 function PasswordToggleIcon({ visible }) {
   return (
@@ -73,14 +74,29 @@ export default function Register() {
 
     setIsSubmitting(true);
     try {
-      const result = await postJson("/register", {
+      await postJson("/register", {
         email,
         mobile,
         password: form.password,
       });
+      const timestamp = new Date().toLocaleString();
+      const emailNotification = sendAuthEmailNotification({
+        toEmail: email,
+        eventType: "Registration",
+        timestamp,
+      });
+      const successMessage = `Registered successfully on ${timestamp}.`;
       setFeedback({
         type: "success",
-        message: result.message,
+        message: successMessage,
+        detail: "Sending confirmation email...",
+      });
+      void emailNotification.then((status) => {
+        setFeedback((current) =>
+          current.type === "success" && current.message === successMessage
+            ? { ...current, detail: status.detail }
+            : current,
+        );
       });
       setForm({ email: "", mobile: "", password: "", confirmPassword: "" });
     } catch (error) {

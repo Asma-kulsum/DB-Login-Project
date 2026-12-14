@@ -70,6 +70,7 @@ class LoginNotificationStatus(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+    registered_at: datetime
     notifications: LoginNotificationStatus
 
 
@@ -90,6 +91,7 @@ class LoginResponse(UserResponse):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
+    logged_in_at: datetime
 
 
 class AdminUserResponse(BaseModel):

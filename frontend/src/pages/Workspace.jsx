@@ -54,13 +54,16 @@ function TableIcon() {
 
 export default function Workspace({ accessToken, user, onLogout }) {
   const [sql, setSql] = useState(starterQuery);
+  const [isEditorMaximized, setIsEditorMaximized] = useState(false);
   const [tables, setTables] = useState([]);
   const [selectedTable, setSelectedTable] = useState("");
   const [queryResult, setQueryResult] = useState(null);
+  const [executionTimeMs, setExecutionTimeMs] = useState(null);
   const [error, setError] = useState("");
   const [loadingTables, setLoadingTables] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const editorRef = useRef(null);
+  const lineNumbersRef = useRef(null);
 
   const refreshTables = useCallback(async () => {
     setLoadingTables(true);
@@ -82,14 +85,18 @@ export default function Workspace({ accessToken, user, onLogout }) {
     if (isSubmitting) return;
     setError("");
     setQueryResult(null);
+    setExecutionTimeMs(null);
     setIsSubmitting(true);
+    const startedAt = performance.now();
     try {
       const result = await postAuthorizedJson("/workspace/query", accessToken, {
         sql,
       });
       setQueryResult(result);
+      setExecutionTimeMs(performance.now() - startedAt);
       await refreshTables();
     } catch (requestError) {
+      setExecutionTimeMs(performance.now() - startedAt);
       setError(requestError.message);
     } finally {
       setIsSubmitting(false);
@@ -104,8 +111,9 @@ export default function Workspace({ accessToken, user, onLogout }) {
   function selectTable(tableName) {
     const escapedName = tableName.replaceAll('"', '""');
     setSelectedTable(tableName);
-    setSql(`SELECT * FROM "${escapedName}" LIMIT 50;`);
+    setSql(`SELECT * FROM "${escapedName}" LIMIT 200;`);
     setQueryResult(null);
+    setExecutionTimeMs(null);
     setError("");
     editorRef.current?.focus();
   }
@@ -117,8 +125,14 @@ export default function Workspace({ accessToken, user, onLogout }) {
     }
   }
 
+  function syncLineNumbers(event) {
+    if (lineNumbersRef.current) {
+      lineNumbersRef.current.scrollTop = event.currentTarget.scrollTop;
+    }
+  }
+
   return (
-    <div className="workspace-card">
+    <div className="workspace-studio">
       <header className="workspace-topbar">
         <div className="workspace-brand">
           <DatabaseIcon className="workspace-brand-mark" />
@@ -129,9 +143,10 @@ export default function Workspace({ accessToken, user, onLogout }) {
             {user.email}
           </span>
           <span className="workspace-db-label">user_{user.id}.db</span>
-          {user.role === "admin" && (
-            <Link className="workspace-section-link" to="/admin">
-              Admin Section
+          <span className="workspace-limit-summary">Max 200 rows · 2s limit</span>
+          {user?.role === "admin" && (
+            <Link className="section-switch-link" to="/admin">
+              ← Admin Panel
             </Link>
           )}
           <button className="header-signout" onClick={onLogout} type="button">
@@ -140,15 +155,22 @@ export default function Workspace({ accessToken, user, onLogout }) {
         </div>
       </header>
 
-      <section
-        aria-label="Login confirmation"
-        aria-live="polite"
-        className="notification-banner login-success-banner workspace-login-banner"
-        role="status"
-      >
-        <strong>Login successful</strong>
-        <p>Welcome back, {user.email}. You are signed in to your private workspace.</p>
-      </section>
+      {user.loginNotificationMessage && (
+        <section
+          aria-label="Login confirmation"
+          aria-live="polite"
+          className="notification-banner login-success-banner"
+          role="status"
+        >
+          <strong>Login confirmation</strong>
+          <p>
+            {user.loginNotificationMessage}
+            {user.emailNotificationDetail && (
+              <small>{user.emailNotificationDetail}</small>
+            )}
+          </p>
+        </section>
+      )}
 
       <div className="workspace-body">
         <aside className="workspace-sidebar">
@@ -171,6 +193,7 @@ export default function Workspace({ accessToken, user, onLogout }) {
                 setSelectedTable("");
                 setSql(newTableQuery);
                 setQueryResult(null);
+                setExecutionTimeMs(null);
                 setError("");
                 editorRef.current?.focus();
               }}
@@ -213,6 +236,7 @@ export default function Workspace({ accessToken, user, onLogout }) {
                   setSelectedTable("");
                   setSql(snippet.sql);
                   setQueryResult(null);
+                  setExecutionTimeMs(null);
                   setError("");
                   editorRef.current?.focus();
                 }}
@@ -233,28 +257,27 @@ export default function Workspace({ accessToken, user, onLogout }) {
         </aside>
 
         <main className="workspace-editor">
-          <div className="workspace-heading">
-            <div>
-              <p className="eyebrow">PERSONAL DATABASE</p>
-              <h1>SQL workspace</h1>
-              <p>Query and manage your private database.</p>
-            </div>
-          </div>
-
-          <div className="workspace-main-panes">
+          <div className={`workspace-main-panes${isEditorMaximized ? " editor-maximized" : ""}`}>
             <form className="sql-editor-form" onSubmit={runQuery}>
               <div className="sql-editor-card">
                 <div className="sql-editor-toolbar">
                   <span className="sql-query-tab">SQL Query</span>
                   <div className="workspace-query-actions">
-                    <span className="workspace-limit-badge">200 rows max</span>
-                    <span className="workspace-limit-badge">2 sec timeout</span>
+                    <button
+                      aria-pressed={isEditorMaximized}
+                      className="editor-tool-button"
+                      onClick={() => setIsEditorMaximized((maximized) => !maximized)}
+                      type="button"
+                    >
+                      {isEditorMaximized ? "Split View" : "Maximize Editor"}
+                    </button>
                     <button
                       className="editor-tool-button"
                       disabled={isSubmitting}
                       onClick={() => {
                         setSql("");
                         setQueryResult(null);
+                        setExecutionTimeMs(null);
                         setError("");
                         editorRef.current?.focus();
                       }}
@@ -272,26 +295,43 @@ export default function Workspace({ accessToken, user, onLogout }) {
                     </button>
                   </div>
                 </div>
-                <textarea
-                  aria-label="SQL statement"
-                  disabled={isSubmitting}
-                  id="sql-statement"
-                  onChange={(event) => setSql(event.target.value)}
-                  onKeyDown={handleEditorKeyDown}
-                  ref={editorRef}
-                  spellCheck="false"
-                  value={sql}
-                />
+                <div className="sql-editor-body">
+                  <div
+                    aria-hidden="true"
+                    className="sql-line-numbers"
+                    ref={lineNumbersRef}
+                  >
+                    {sql.split("\n").map((_, index) => (
+                      <span key={index}>{index + 1}</span>
+                    ))}
+                  </div>
+                  <textarea
+                    aria-label="SQL statement"
+                    disabled={isSubmitting}
+                    id="sql-statement"
+                    onChange={(event) => setSql(event.target.value)}
+                    onKeyDown={handleEditorKeyDown}
+                    onScroll={syncLineNumbers}
+                    ref={editorRef}
+                    spellCheck="false"
+                    value={sql}
+                    wrap="off"
+                  />
+                </div>
               </div>
             </form>
 
             <section className="query-result-card" aria-live="polite">
               <div className="query-result-heading">
                 <h2>Results</h2>
-                {queryResult && (
+                {(queryResult || executionTimeMs !== null) && (
                   <span className="result-count">
-                    {queryResult.row_count}{" "}
-                    {queryResult.row_count === 1 ? "row" : "rows"}
+                    {queryResult &&
+                      `${queryResult.row_count} ${
+                        queryResult.row_count === 1 ? "row" : "rows"
+                      }`}
+                    {executionTimeMs !== null &&
+                      `${queryResult ? " · " : ""}${executionTimeMs.toFixed(0)} ms`}
                   </span>
                 )}
               </div>
@@ -314,6 +354,7 @@ export default function Workspace({ accessToken, user, onLogout }) {
                       <table>
                         <thead>
                           <tr>
+                            <th scope="col">#</th>
                             {queryResult.columns.map((column, index) => (
                               <th key={`${column}-${index}`} scope="col">
                                 {column}
@@ -324,9 +365,14 @@ export default function Workspace({ accessToken, user, onLogout }) {
                         <tbody>
                           {queryResult.rows.map((row, rowIndex) => (
                             <tr key={rowIndex}>
+                              <td className="result-row-number">{rowIndex + 1}</td>
                               {row.map((value, columnIndex) => (
                                 <td key={`${rowIndex}-${columnIndex}`}>
-                                  {formatCell(value)}
+                                  {value === null ? (
+                                    <span className="null-value-badge">NULL</span>
+                                  ) : (
+                                    formatCell(value)
+                                  )}
                                 </td>
                               ))}
                             </tr>

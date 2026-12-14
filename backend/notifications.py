@@ -1,4 +1,3 @@
-import html
 import logging
 import os
 import re
@@ -77,34 +76,27 @@ def phone_number_from_mobile(mobile: str) -> str:
 
 
 def _smtp_settings() -> dict[str, str | bool]:
-    username = _environment_value("SMTP_USER", "SMTP_USERNAME")
-    password = _environment_value("SMTP_PASS", "SMTP_PASSWORD")
-    host = _environment_value("SMTP_HOST")
-    sender = _environment_value("SMTP_FROM_EMAIL")
+    username = _environment_value("SMTP_USER")
+    password = _environment_value("SMTP_PASSWORD")
+    host = _environment_value("SMTP_HOST") or "smtp.gmail.com"
+    sender = _environment_value("SMTP_FROM_EMAIL") or username
     has_credentials = _is_real_setting(username) and _is_real_setting(password)
-    legacy_no_auth = bool(host and sender and not username and not password)
     if not _is_real_setting(sender):
         sender = username
-    effective_host = host or ("smtp.gmail.com" if has_credentials else "")
     port = _environment_value("SMTP_PORT") or "587"
-    starttls = (_environment_value("SMTP_USE_STARTTLS") or "true").lower()
     try:
         valid_port = 1 <= int(port) <= 65535
     except ValueError:
         valid_port = False
     valid_sender = bool(re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", sender))
-    valid_host = _is_real_setting(effective_host)
-    valid_transport = starttls in {"true", "false"}
+    valid_host = _is_real_setting(host)
     return {
-        "host": effective_host,
+        "host": host,
         "sender": sender,
         "username": username,
         "password": password,
         "port": port,
-        "starttls": starttls,
-        "configured": (
-            has_credentials and valid_sender and valid_host and valid_port and valid_transport
-        ) or (legacy_no_auth and valid_sender and valid_host and valid_port and valid_transport),
+        "configured": has_credentials and valid_sender and valid_host and valid_port,
     }
 
 
@@ -135,99 +127,54 @@ def _login_time_text(login_time: datetime) -> str:
     return login_time.astimezone(ist).strftime("%d %b %Y, %I:%M %p IST")
 
 
-def send_login_email(
-    email: str,
-    login_time: datetime,
-    role: LoginRole = "User",
-    event: Literal["login", "registration"] = "login",
-) -> NotificationResult:
+def _send_confirmation_email(
+    recipient_email: str,
+    timestamp: datetime,
+    action: Literal["Registration", "Login"],
+) -> bool:
     settings = _smtp_settings()
     if not settings["configured"]:
-        return _result(
-            configured=False,
-            sent=False,
-            message="Email notification is not configured. Set valid SMTP settings in .env.",
-        )
-    if settings["starttls"] not in {"true", "false"}:
-        return _result(
-            configured=False,
-            sent=False,
-            message="Email settings are invalid. Check SMTP_HOST, SMTP_PORT, SMTP_FROM_EMAIL, and SMTP_USE_STARTTLS in .env.",
-        )
+        logger.info("%s email skipped because SMTP credentials are not configured.", action)
+        return False
+
     try:
         port = int(str(settings["port"]))
         if not 1 <= port <= 65535:
             raise ValueError
-    except ValueError:
-        return _result(
-            configured=False,
-            sent=False,
-            message="SMTP_PORT must be between 1 and 65535.",
+
+        formatted_time = _login_time_text(timestamp)
+        message = EmailMessage()
+        message["Subject"] = f"{action} Confirmation - Database Management System"
+        message["From"] = str(settings["sender"])
+        message["To"] = recipient_email
+        message.set_content(
+            f"{action} confirmation\n\n"
+            f"Your account {action.lower()} was recorded on {formatted_time}."
         )
 
-    timestamp = _login_time_text(login_time)
-    safe_email = html.escape(email)
-    message = EmailMessage()
-    subject = (
-        "Registration Confirmation - Database Management System"
-        if event == "registration"
-        else "Login Alert - Database Management System"
-    )
-    message["Subject"] = subject
-    message["From"] = str(settings["sender"])
-    message["To"] = email
-    activity = (
-        f"was registered on {timestamp} with role {role}."
-        if event == "registration"
-        else f"was logged in on {timestamp} as {role}."
-    )
-    message.set_content(f"Hello, your account ({email}) {activity}")
-    message.add_alternative(
-        "<html><body>"
-        f"<h2>{html.escape(subject)}</h2>"
-        f"<p>Hello, your account ({safe_email}) {html.escape(activity)}</p>"
-        "</body></html>",
-        subtype="html",
-    )
-
-    try:
         with smtplib.SMTP(
             str(settings["host"]), port, timeout=10
         ) as smtp:
-            if settings["starttls"] == "true":
-                smtp.starttls(context=ssl.create_default_context())
-            if settings["username"] and settings["password"]:
-                smtp.login(str(settings["username"]), str(settings["password"]))
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.login(str(settings["username"]), str(settings["password"]))
             refused = smtp.send_message(message)
-        if email in refused:
-            logger.warning("SMTP server refused the %s alert recipient %s.", event, email)
-            return _result(
-                configured=True,
-                sent=False,
-                message=f"SMTP server refused the alert recipient {email}.",
-            )
-        logger.info("%s alert email accepted for %s.", event.title(), email)
-        return _result(
-            configured=True,
-            sent=True,
-            message=f"{event.title()} alert accepted by the SMTP server.",
-        )
+        if recipient_email in refused:
+            logger.warning("SMTP server refused the %s email recipient.", action.lower())
+            return False
+        logger.info("%s confirmation email accepted by SMTP.", action)
+        return True
     except (OSError, smtplib.SMTPException, ValueError) as exc:
         reason = str(exc).strip() or type(exc).__name__
-        logger.warning("SMTP %s alert delivery failed: %s", event, reason)
-        return _result(
-            configured=True,
-            sent=False,
-            message=f"SMTP delivery failed: {reason}",
-        )
-    except Exception as exc:
-        reason = str(exc).strip() or type(exc).__name__
-        logger.exception("Unexpected SMTP %s alert delivery error: %s", event, reason)
-        return _result(
-            configured=True,
-            sent=False,
-            message=f"Unexpected SMTP delivery error: {reason}",
-        )
+        logger.warning("SMTP %s email delivery failed: %s", action.lower(), reason)
+        return False
+
+
+def send_registration_email(recipient_email: str, registered_at: datetime) -> bool:
+    return _send_confirmation_email(recipient_email, registered_at, "Registration")
+
+
+def send_login_email(recipient_email: str, logged_in_at: datetime) -> bool:
+    return _send_confirmation_email(recipient_email, logged_in_at, "Login")
 
 
 def send_login_sms(
@@ -318,9 +265,17 @@ def send_registration_notifications(
     email: str, phone_number: str, role: LoginRole
 ) -> dict[str, NotificationResult]:
     login_time = datetime.now().astimezone()
+    email_sent = send_registration_email(email, login_time)
+    email_configured = bool(_smtp_settings()["configured"])
     return {
-        "email": send_login_email(
-            email, login_time, role=role, event="registration"
+        "email": _result(
+            configured=email_configured,
+            sent=email_sent,
+            message=(
+                "Registration confirmation email accepted."
+                if email_sent
+                else "Registration confirmation email was not sent."
+            ),
         ),
         "sms": send_login_sms(
             phone_number,

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Feedback from "../components/Feedback.jsx";
 import { postJson } from "../components/api.js";
+import { sendAuthEmailNotification } from "../components/emailNotifier.js";
 
 export default function Login({ onLogin }) {
   const [form, setForm] = useState({ identifier: "", password: "" });
@@ -41,10 +42,33 @@ export default function Login({ onLogin }) {
         identifier,
         password: form.password,
       });
-      onLogin(result);
-      navigate(result.role === "admin" ? "/admin" : "/workspace", {
-        replace: true,
+      const timestamp = new Date().toLocaleString();
+      const loginNotificationMessage = `Logged in successfully on ${timestamp}.`;
+      const emailNotification = sendAuthEmailNotification({
+        toEmail: result.email,
+        eventType: "Login",
+        timestamp,
       });
+      onLogin({
+        ...result,
+        loginNotificationMessage,
+        emailNotificationDetail: "Sending confirmation email...",
+      });
+      void emailNotification.then((status) => {
+        onLogin((currentSession) =>
+          currentSession?.access_token === result.access_token
+            ? { ...currentSession, emailNotificationDetail: status.detail }
+            : currentSession,
+        );
+      });
+      navigate(
+        result.role === "admin"
+          ? "/admin"
+          : result.role === "user"
+            ? "/workspace"
+            : "/login",
+        { replace: true },
+      );
     } catch (error) {
       setFeedback({ type: "error", message: error.message });
     } finally {

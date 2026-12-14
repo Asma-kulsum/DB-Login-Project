@@ -73,8 +73,8 @@ export default function AdminDashboard({ accessToken, user, onLogout }) {
         <div className="workspace-account">
           <span className="workspace-account-email">{user.email}</span>
           <span className="role-badge role-badge-admin">ADMIN</span>
-          <Link className="workspace-section-link" to="/workspace">
-            User Workspace
+          <Link className="section-switch-link" to="/workspace">
+            SQL Workspace
           </Link>
           <button className="header-signout" onClick={onLogout} type="button">
             Sign out
@@ -88,8 +88,13 @@ export default function AdminDashboard({ accessToken, user, onLogout }) {
         className="notification-banner login-success-banner"
         role="status"
       >
-        <strong>Login successful</strong>
-        <p>Welcome back, {user.email}. You are signed in as an administrator.</p>
+        <strong>{user.loginNotificationMessage || "Login successful"}</strong>
+        <p>
+          Welcome back, {user.email}. You are signed in as an administrator.
+          {user.emailNotificationDetail && (
+            <small>{user.emailNotificationDetail}</small>
+          )}
+        </p>
       </section>
 
       <main className="admin-dashboard-content">
@@ -111,7 +116,7 @@ export default function AdminDashboard({ accessToken, user, onLogout }) {
 
         <section className="admin-summary-cards" aria-label="Account summary">
           <article className="admin-summary-card">
-            <span>Total Accounts</span>
+            <span>Total Registered Users</span>
             <strong>{users.length}</strong>
           </article>
           <article className="admin-summary-card">

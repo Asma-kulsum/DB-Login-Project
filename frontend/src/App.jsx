@@ -50,9 +50,21 @@ export default function App() {
     event.currentTarget.style.removeProperty("--pointer-y");
   }
 
+  if (isWorkspace) {
+    return session && (session.role === "user" || session.role === "admin") ? (
+      <Workspace
+        accessToken={session.access_token}
+        user={session}
+        onLogout={() => setSession(null)}
+      />
+    ) : (
+      <Navigate to="/login" replace />
+    );
+  }
+
   return (
     <main
-      className={`app-shell${isWorkspace ? " workspace-shell" : ""}${isAdminSection ? " admin-shell" : ""}`}
+      className={`app-shell${isAdminSection ? " admin-shell" : ""}`}
     >
       <section className="brand-panel">
         <div className="brand-identity">
@@ -138,8 +150,8 @@ export default function App() {
       </section>
       <section
         className="form-panel"
-        onPointerLeave={!isWorkspace ? clearAuthPointer : undefined}
-        onPointerMove={!isWorkspace ? handleAuthPointerMove : undefined}
+        onPointerLeave={!isWorkspace && !isAdminSection ? clearAuthPointer : undefined}
+        onPointerMove={!isWorkspace && !isAdminSection ? handleAuthPointerMove : undefined}
       >
         <Routes>
           <Route
@@ -152,7 +164,7 @@ export default function App() {
                 />
               ) : (
                 <Login
-                  onLogin={(loginResponse) => setSession(loginResponse)}
+                  onLogin={setSession}
                 />
               )
             }
@@ -167,20 +179,6 @@ export default function App() {
                 />
               ) : (
                 <Register />
-              )
-            }
-          />
-          <Route
-            path="/workspace"
-            element={
-              session ? (
-                <Workspace
-                  accessToken={session.access_token}
-                  user={session}
-                  onLogout={() => setSession(null)}
-                />
-              ) : (
-                <Navigate to="/login" replace />
               )
             }
           />

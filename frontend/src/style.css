@@ -252,6 +252,7 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 }
 .feedback-success { color: #17653f; background: #eef8f1; border: 1px solid #c9e8d2; }
 .feedback-error { color: #a41f37; background: #fff1f2; border: 1px solid #f1cbd2; }
+.feedback-detail { display: block; margin-top: 5px; font-size: 11px; overflow-wrap: anywhere; }
 .registration-delivery-banner {
   margin: 0 0 18px;
   padding: 13px;
@@ -265,9 +266,6 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 .registration-delivery-channel { display: grid; justify-items: start; gap: 5px; }
 .registration-delivery-channel p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
-.app-shell.workspace-shell { display: block; min-height: 100vh; padding: 0; background: #f1f4f9; }
-.workspace-shell .brand-panel { display: none; }
-.workspace-shell .form-panel { display: block; min-height: 100vh; padding: 0; background: #f5f7fb; }
 .app-shell.admin-shell { display: block; min-height: 100vh; padding: 0; background: #eaf0f8; }
 .admin-shell .brand-panel { display: none; }
 .admin-shell .form-panel { display: block; min-height: 100vh; padding: 0; background: #eaf0f8; }
@@ -284,21 +282,6 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   font-size: 13px;
   font-weight: 800;
 }
-.workspace-section-link {
-  min-height: 33px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 11px;
-  color: #2458a6;
-  background: #f4f8ff;
-  border: 1px solid #d4e2f6;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.workspace-section-link:hover { color: #102a56; background: #eaf2ff; }
 .admin-dashboard-content { width: min(100%, 1440px); margin: 0 auto; padding: 35px clamp(18px, 4vw, 52px) 48px; }
 .admin-dashboard-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .admin-dashboard-heading h1 { margin: 0; color: var(--navy); font: 800 clamp(26px, 3vw, 36px)/1.1 "Manrope", sans-serif; letter-spacing: -.04em; }
@@ -316,7 +299,6 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 .admin-filter-toggle button:hover { color: var(--navy); }
 .admin-filter-toggle button.active { color: #fff; background: var(--navy); }
 .admin-empty-state { margin: 0; padding: 24px; color: #68778d; background: #f7f9fc; border: 1px dashed #dce3ed; border-radius: 7px; font-size: 12px; text-align: center; }
-.workspace-card { width: 100%; min-height: 100vh; overflow: hidden; background: #f5f7fb; }
 .workspace-topbar {
   position: relative;
   z-index: 2;
@@ -348,6 +330,22 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   letter-spacing: .025em;
   white-space: nowrap;
 }
+.section-switch-link {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 11px;
+  color: #2458a6;
+  background: #f4f8ff;
+  border: 1px solid #d4e2f6;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.section-switch-link:hover { color: #102a56; background: #eaf2ff; }
 .role-badge { color: #34598b; background: #eff5ff; border-color: #d4e2f6; }
 .role-badge-admin { color: #fff; background: var(--navy); border-color: var(--navy); }
 .session-timer { color: #69798e; font-variant-numeric: tabular-nums; }
@@ -480,9 +478,6 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 .workspace-isolation-note svg { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 1px; stroke: #54729a; stroke-width: 1.5; }
 .workspace-isolation-note p { margin: 0; font-size: 10px; line-height: 1.5; }
 .workspace-editor { min-width: 0; padding: 28px clamp(20px, 4vw, 48px) 36px; background: #f5f7fb; }
-.workspace-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 21px; }
-.workspace-heading h2 { margin: 0; color: var(--navy); font: 800 clamp(23px, 3vw, 31px)/1.1 "Manrope", sans-serif; letter-spacing: -.04em; }
-.workspace-heading p { margin: 7px 0 0; color: #68778d; font-size: 12px; }
 .workspace-main-panes { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: start; gap: 18px; }
 .sql-editor-card { overflow: hidden; background: #122541; border: 1px solid #243b5b; border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 35, 65, .12); }
 .sql-editor-toolbar { height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 0 11px 0 15px; color: #d7e3f3; background: #18345c; border-bottom: 1px solid #29466c; }
@@ -492,7 +487,7 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 .editor-tool-button:hover { color: #fff; background: #274a78; }
 .sql-editor-body { display: flex; min-height: 250px; background: #10213b; }
 .sql-line-numbers { width: 44px; flex: 0 0 44px; display: flex; flex-direction: column; overflow: hidden; padding: 15px 9px 15px 0; color: #88a0bf; border-right: 1px solid rgba(201, 218, 241, .14); font: 400 13px/1.65 "JetBrains Mono", Consolas, monospace; text-align: right; user-select: none; }
-.sql-line-numbers span { height: 1.65em; }
+.sql-line-numbers span { height: 1.5em; flex: 0 0 1.5em; }
 .workspace-editor textarea { display: block; width: 0; flex: 1 1 auto; min-width: 0; min-height: 250px; padding: 15px; color: #eef4fc; background: #10213b; border: 0; border-radius: 0; font: 400 13px/1.65 "JetBrains Mono", Consolas, monospace; resize: vertical; }
 .workspace-editor textarea:focus { outline: none; }
 .sql-editor-card:focus-within { border-color: #4f78ad; box-shadow: 0 0 0 2px rgba(36, 88, 166, .12); }
@@ -520,6 +515,8 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 .result-table-wrap th, .result-table-wrap td { max-width: 300px; padding: 10px 12px; border-bottom: 1px solid #e8edf3; overflow-wrap: anywhere; }
 .result-table-wrap th { color: #344761; background: #f6f8fb; font-weight: 700; }
 .result-table-wrap td { color: #43536a; }
+.result-row-number { width: 48px; color: #8290a3 !important; font-variant-numeric: tabular-nums; text-align: right; }
+.null-value-badge { display: inline-block; padding: 2px 5px; color: #68778d; background: #eef1f5; border: 1px solid #dfe5ec; border-radius: 4px; font: 500 9px "JetBrains Mono", Consolas, monospace; }
 
 .secondary-button { min-height: 35px; padding: 0 12px; color: var(--navy); background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 700; }
 .secondary-button:hover:not(:disabled) { background: #f1f5fb; border-color: #9db1cd; }
@@ -544,7 +541,7 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   .delivery-badge { font-size: 9px; }
 }
 @media (max-width: 760px) {
-  .app-shell:not(.workspace-shell) { grid-template-columns: minmax(0, 1fr); }
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
   .brand-panel { min-height: auto; padding: 38px 30px 34px; }
   .brand-panel h1 { max-width: 620px; margin-top: 20px; font-size: clamp(34px, 7vw, 48px); }
   .brand-copy { max-width: 590px; font-size: 14px; }
@@ -588,7 +585,9 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 }
 
 .admin-dashboard-content { width: 100%; max-width: none; margin: 0; }
-.app-shell.workspace-shell {
+.workspace-studio {
+  position: fixed;
+  inset: 0;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
@@ -597,26 +596,12 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   overflow: hidden;
   margin: 0;
   padding: 0;
+  background: #f5f7fb;
 }
-.workspace-shell .form-panel {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-}
-.workspace-card {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.workspace-shell .workspace-topbar {
-  flex: 0 0 56px;
-  height: 56px;
-  min-height: 56px;
+.workspace-studio .workspace-topbar {
+  flex: 0 0 50px;
+  height: 50px;
+  min-height: 50px;
   padding: 0 18px;
 }
 .workspace-db-label {
@@ -631,12 +616,14 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   font: 500 10px "JetBrains Mono", Consolas, monospace;
   white-space: nowrap;
 }
-.workspace-login-banner {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 6px 18px;
+.workspace-limit-summary {
+  color: #68778d;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .workspace-body {
+  width: 100%;
   flex: 1 1 auto;
   min-height: 0;
   grid-template-columns: 260px minmax(0, 1fr);
@@ -649,41 +636,56 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   padding: 16px 13px;
 }
 .workspace-editor {
+  width: 100%;
+  max-width: none;
   min-height: 0;
   height: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   padding: 14px 20px 16px;
 }
-.workspace-heading {
-  flex: 0 0 auto;
-  margin-bottom: 12px;
-}
-.workspace-heading h1 {
-  margin: 0;
-  color: var(--navy);
-  font: 800 clamp(20px, 2vw, 26px)/1.1 "Manrope", sans-serif;
-  letter-spacing: -.04em;
-}
 .workspace-main-panes {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.sql-editor-form {
-  flex: 0 0 45%;
-  min-height: 0;
-  display: flex;
-}
-.sql-editor-card {
+  width: 100%;
+  max-width: none;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 0;
+}
+.sql-editor-form {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex: 0 0 68%;
+  min-height: 0;
+  display: flex;
+}
+.sql-editor-card {
+  width: 100%;
+  max-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sql-editor-body {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.sql-line-numbers {
+  height: 100%;
+  overflow: hidden;
+  padding: 14px 9px 14px 0;
+  font-size: 14px;
+  line-height: 1.5;
 }
 .sql-editor-toolbar {
   flex: 0 0 52px;
@@ -713,7 +715,8 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 }
 .workspace-editor textarea {
   width: 100%;
-  flex: 1 1 auto;
+  max-width: none;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   padding: 14px 16px;
@@ -723,11 +726,13 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   overflow: auto;
 }
 .query-result-card {
-  flex: 1 1 55%;
+  width: 100%;
+  max-width: none;
+  flex: 1 1 32%;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: auto;
+  overflow: hidden;
 }
 .query-result-heading {
   position: sticky;
@@ -741,45 +746,49 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
   font-size: 12px;
 }
 .result-table-wrap {
+  width: 100%;
   max-width: none;
-  flex: 0 0 auto;
-  overflow: visible;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
 }
-.result-table-wrap table { min-width: 100%; }
+.result-table-wrap table { width: max-content; min-width: 100%; }
 .result-table-wrap th {
   position: sticky;
   z-index: 1;
-  top: 43px;
+  top: 0;
   background: #f6f8fb;
+}
+.workspace-main-panes.editor-maximized .sql-editor-form {
+  flex: 1 1 100%;
+}
+.workspace-main-panes.editor-maximized .query-result-card {
+  display: none;
 }
 
 @media (max-width: 760px) {
-  .workspace-shell .workspace-topbar {
-    flex: 0 0 auto;
-    height: auto;
-    min-height: 56px;
+  .workspace-studio .workspace-topbar {
+    flex: 0 0 50px;
+    height: 50px;
+    min-height: 50px;
     flex-direction: row;
-    flex-wrap: wrap;
-    gap: 5px 12px;
-    padding: 7px 12px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 0 10px;
   }
-  .workspace-shell .workspace-brand { font-size: 13px; }
-  .workspace-shell .workspace-account {
-    width: 100%;
-    justify-content: flex-start;
+  .workspace-studio .workspace-brand { font-size: 13px; }
+  .workspace-studio .workspace-account {
+    width: auto;
+    flex: 1 1 auto;
+    justify-content: flex-end;
     flex-wrap: nowrap;
     gap: 5px;
+    min-width: 0;
     overflow-x: auto;
   }
-  .workspace-shell .workspace-account-email { max-width: 32vw; }
-  .workspace-shell .workspace-db-label { padding: 0 6px; font-size: 9px; }
-  .workspace-shell .workspace-section-link {
-    min-height: 28px;
-    padding: 0 7px;
-    font-size: 9px;
-  }
-  .workspace-shell .header-signout { min-height: 28px; padding: 0 8px; }
-  .workspace-login-banner { padding: 7px 12px; }
+  .workspace-studio .workspace-account-email { max-width: 32vw; }
+  .workspace-studio .workspace-db-label { padding: 0 6px; font-size: 9px; }
+  .workspace-studio .header-signout { min-height: 28px; padding: 0 8px; }
   .workspace-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(145px, 30%) minmax(0, 1fr);
@@ -792,12 +801,11 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
+  .workspace-studio .workspace-sidebar { border-bottom: 1px solid var(--border); }
   .workspace-isolation-note { display: none; }
   .workspace-editor { padding: 11px 12px; }
-  .workspace-heading { margin-bottom: 8px; }
-  .workspace-heading p { margin-top: 4px; }
   .workspace-main-panes { gap: 8px; }
-  .sql-editor-form { flex-basis: 45%; }
+  .sql-editor-form { flex-basis: 60%; }
   .sql-editor-toolbar {
     flex-basis: auto;
     min-height: 50px;
@@ -811,10 +819,7 @@ button { transition: color .16s ease, background .16s ease, border-color .16s ea
 }
 
 @media (max-width: 480px) {
-  .workspace-shell .workspace-account-email { max-width: 29vw; font-size: 10px; }
-  .workspace-shell .workspace-section-link { font-size: 8px; }
-  .workspace-heading h1 { font-size: 19px; }
-  .workspace-heading p { font-size: 10px; }
+  .workspace-studio .workspace-account-email { max-width: 29vw; font-size: 10px; }
   .workspace-query-actions { flex-wrap: wrap; }
   .workspace-limit-badge { display: none; }
   .workspace-editor textarea { padding: 10px; font-size: 13px; }

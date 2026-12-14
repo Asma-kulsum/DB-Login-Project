@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import jwt
-from fastapi import HTTPException, Request
+from fastapi import BackgroundTasks, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -68,7 +68,7 @@ class LoginRouteTests(unittest.TestCase):
                 "JWT_SECRET_KEY": "test-secret-key-with-at-least-thirty-two-characters",
                 "SMTP_HOST": "smtp.example.test",
                 "SMTP_USER": "alerts@example.test",
-                "SMTP_PASS": "test-smtp-password",
+                "SMTP_PASSWORD": "test-smtp-password",
                 "AWS_REGION": "ap-south-1",
                 "SMS_DEFAULT_COUNTRY_CODE": "+91",
                 "ADMIN_EMAIL": "owner@example.test",
@@ -88,24 +88,37 @@ class LoginRouteTests(unittest.TestCase):
         return main.login_user(
             LoginRequest(identifier=identifier, password=password),
             make_request(),
+            BackgroundTasks(),
             self.session,
         )
 
-    def test_successful_login_shows_in_app_confirmation_only(self) -> None:
-        with patch("notifications.send_login_email") as send_email, patch(
+    def test_successful_login_queues_email_and_shows_in_app_confirmation(self) -> None:
+        background_tasks = BackgroundTasks()
+        with patch("main.send_login_email") as send_email, patch(
             "notifications.send_login_sms"
         ) as send_sms:
-            response = self.login("login.test@example.com")
+            response = main.login_user(
+                LoginRequest(
+                    identifier="login.test@example.com",
+                    password="correct-password",
+                ),
+                make_request(),
+                background_tasks,
+                self.session,
+            )
+            asyncio.run(background_tasks())
 
         self.assertEqual(response.message, "Login successful.")
         self.assertTrue(response.access_token)
         self.assertEqual(response.token_type, "bearer")
         self.assertEqual(response.role, "user")
-        self.assertEqual(response.notifications.email.status, "In-App Only")
+        self.assertEqual(response.notifications.email.status, "Queued")
         self.assertEqual(response.notifications.sms.status, "In-App Only")
         self.assertFalse(response.notifications.email.sent)
         self.assertFalse(response.notifications.sms.sent)
-        send_email.assert_not_called()
+        send_email.assert_called_once_with(
+            "login.test@example.com", response.logged_in_at
+        )
         send_sms.assert_not_called()
 
     def test_successful_login_records_last_login_and_increments_count(self) -> None:
@@ -122,39 +135,48 @@ class LoginRouteTests(unittest.TestCase):
         self.assertLessEqual(saved_time, datetime.now(timezone.utc))
 
     def test_registration_stores_country_prefixed_phone_number(self) -> None:
-        with patch("notifications.send_registration_notifications") as send_notifications:
+        background_tasks = BackgroundTasks()
+        with patch("main.send_registration_email") as send_email:
             result = main.register_user(
                 RegisterRequest(
                     email="new.user@example.com",
                     mobile="9876543211",
                     password="correct-password",
                 ),
+                background_tasks,
                 self.session,
             )
+            asyncio.run(background_tasks())
 
         user = self.session.query(User).filter_by(email="new.user@example.com").one()
         self.assertEqual(result.message, "Registration successful.")
         self.assertEqual(user.mobile, "9876543211")
         self.assertEqual(user.phone_number, "+919876543211")
         self.assertEqual(user.role, "user")
+        self.assertEqual(result.notifications.email.status, "Queued")
         self.assertEqual(result.notifications.sms.status, "In-App Only")
-        send_notifications.assert_not_called()
+        send_email.assert_called_once_with("new.user@example.com", result.registered_at)
 
     def test_registration_succeeds_without_external_notifications(self) -> None:
-        with patch("notifications.send_registration_notifications") as send_notifications:
+        background_tasks = BackgroundTasks()
+        with patch(
+            "notifications.smtplib.SMTP",
+            side_effect=smtplib.SMTPException("simulated provider outage"),
+        ), self.assertLogs("notifications", level="WARNING"):
             result = main.register_user(
                 RegisterRequest(
                     email="delivery.failure@example.com",
                     mobile="9876543220",
                     password="correct-password",
                 ),
+                background_tasks,
                 self.session,
             )
+            asyncio.run(background_tasks())
 
         self.assertEqual(result.message, "Registration successful.")
-        self.assertEqual(result.notifications.email.status, "In-App Only")
+        self.assertEqual(result.notifications.email.status, "Queued")
         self.assertEqual(result.notifications.sms.status, "In-App Only")
-        send_notifications.assert_not_called()
         self.assertIsNotNone(
             self.session.query(User)
             .filter_by(email="delivery.failure@example.com")
@@ -169,6 +191,7 @@ class LoginRouteTests(unittest.TestCase):
                     mobile="9876543213",
                     password="correct-password",
                 ),
+                BackgroundTasks(),
                 self.session,
             )
 
@@ -183,6 +206,7 @@ class LoginRouteTests(unittest.TestCase):
                     mobile="9876543213",
                     password="correct-password",
                 ),
+                BackgroundTasks(),
                 self.session,
             )
 
@@ -208,7 +232,9 @@ class LoginRouteTests(unittest.TestCase):
                 "role": "Admin",
             }
         )
-        response = main.login_user(payload, make_request(), self.session)
+        response = main.login_user(
+            payload, make_request(), BackgroundTasks(), self.session
+        )
 
         self.assertEqual(response.role, "user")
 
@@ -221,7 +247,7 @@ class LoginRouteTests(unittest.TestCase):
             response = self.login("login.test@example.com")
 
         self.assertEqual(response.message, "Login successful.")
-        self.assertEqual(response.notifications.email.status, "In-App Only")
+        self.assertEqual(response.notifications.email.status, "Not Configured")
         self.assertEqual(response.notifications.sms.status, "In-App Only")
 
     def test_admin_routes_list_safe_user_data_and_change_roles(self) -> None:
@@ -315,6 +341,26 @@ class LoginRouteTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in admin_users], [self.user.id])
         self.assertEqual(admin_users[0]["login_count"], 3)
         self.assertEqual(user_status, 403)
+
+    def test_demoted_admin_cannot_reuse_unexpired_token_for_admin_route(self) -> None:
+        self.user.role = "admin"
+        self.session.commit()
+        token = create_access_token(self.user.id, self.user.role)
+
+        main.update_user_role(
+            self.user.id,
+            RoleUpdateRequest(role="user"),
+            self.user,
+            self.session,
+        )
+        original_overrides = main.app.dependency_overrides.copy()
+        main.app.dependency_overrides[get_db] = lambda: self.session
+        try:
+            status_code, _ = self._get_admin_users_response(token)
+        finally:
+            main.app.dependency_overrides = original_overrides
+
+        self.assertEqual(status_code, 401)
 
     @staticmethod
     def _get_admin_users_response(token: str) -> tuple[int, bytes]:
@@ -527,19 +573,19 @@ class LoginRouteTests(unittest.TestCase):
             legacy_engine.dispose()
 
     def test_successful_login_by_mobile_uses_in_app_confirmation(self) -> None:
-        with patch("notifications.send_login_email") as send_email, patch(
+        with patch("main.send_login_email") as send_email, patch(
             "notifications.send_login_sms"
         ) as send_sms:
             response = self.login("9876543210")
 
         self.assertEqual(response.mobile, "9876543210")
-        self.assertEqual(response.notifications.email.status, "In-App Only")
+        self.assertEqual(response.notifications.email.status, "Queued")
         self.assertEqual(response.notifications.sms.status, "In-App Only")
         send_email.assert_not_called()
         send_sms.assert_not_called()
 
     def test_failed_login_sends_no_alerts(self) -> None:
-        with patch("notifications.send_login_email") as send_email, patch(
+        with patch("main.send_login_email") as send_email, patch(
             "notifications.send_login_sms"
         ) as send_sms:
             with self.assertRaises(HTTPException) as error:
@@ -577,6 +623,88 @@ class LoginRouteTests(unittest.TestCase):
         self.assertEqual(limited_error.exception.status_code, 429)
         self.assertIn("Retry-After", limited_error.exception.headers)
 
+    def test_smtp_failures_do_not_change_registration_or_login_http_status(self) -> None:
+        original_overrides = main.app.dependency_overrides.copy()
+        main.app.dependency_overrides[get_db] = lambda: self.session
+        try:
+            with patch(
+                "notifications.smtplib.SMTP",
+                side_effect=smtplib.SMTPException("simulated provider outage"),
+            ), self.assertLogs("notifications", level="WARNING"):
+                register_status, _ = self._post_auth_response(
+                    "/register",
+                    {
+                        "email": "smtp.failure@example.com",
+                        "mobile": "9876543230",
+                        "password": "correct-password",
+                    },
+                )
+                login_status, _ = self._post_auth_response(
+                    "/login",
+                    {
+                        "identifier": "login.test@example.com",
+                        "password": "correct-password",
+                    },
+                )
+        finally:
+            main.app.dependency_overrides = original_overrides
+
+        self.assertEqual(register_status, 201)
+        self.assertEqual(login_status, 200)
+
+    @staticmethod
+    def _post_auth_response(path: str, payload: dict) -> tuple[int, bytes]:
+        async def make_request() -> tuple[int, bytes]:
+            messages = []
+            received_body = False
+            body = json.dumps(payload).encode("utf-8")
+
+            async def receive():
+                nonlocal received_body
+                if received_body:
+                    return {"type": "http.disconnect"}
+                received_body = True
+                return {
+                    "type": "http.request",
+                    "body": body,
+                    "more_body": False,
+                }
+
+            async def send(message):
+                messages.append(message)
+
+            await main.app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "scheme": "http",
+                    "path": path,
+                    "raw_path": path.encode("ascii"),
+                    "query_string": b"",
+                    "headers": [(b"content-type", b"application/json")],
+                    "client": ("testclient", 12345),
+                    "server": ("testserver", 80),
+                    "root_path": "",
+                },
+                receive,
+                send,
+            )
+            status_code = next(
+                message["status"]
+                for message in messages
+                if message["type"] == "http.response.start"
+            )
+            response_body = b"".join(
+                message.get("body", b"")
+                for message in messages
+                if message["type"] == "http.response.body"
+            )
+            return status_code, response_body
+
+        return asyncio.run(make_request())
+
 
 class NotificationProviderTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -586,8 +714,9 @@ class NotificationProviderTests(unittest.TestCase):
         settings = {
             "SMTP_HOST": "smtp.example.test",
             "SMTP_PORT": "587",
+            "SMTP_USER": "alerts@example.test",
+            "SMTP_PASSWORD": "test-smtp-password",
             "SMTP_FROM_EMAIL": "alerts@example.test",
-            "SMTP_USE_STARTTLS": "false",
         }
         with patch.dict(os.environ, settings, clear=True), patch(
             "notifications.smtplib.SMTP",
@@ -597,19 +726,15 @@ class NotificationProviderTests(unittest.TestCase):
                 f"smtp-{uuid4().hex}@example.test", self.login_time
             )
 
-        self.assertTrue(result["configured"])
-        self.assertFalse(result["sent"])
-        self.assertIn("simulated provider outage", result["message"])
-        self.assertEqual(result["status"], "Failed")
+        self.assertFalse(result)
         self.assertIn("simulated provider outage", captured.output[0])
 
     def test_smtp_uses_gmail_starttls_on_port_587(self) -> None:
         settings = {
             "SMTP_USER": "alerts@gmail.com",
-            "SMTP_PASS": "real-app-password",
+            "SMTP_PASSWORD": "real-app-password",
             "SMTP_FROM_EMAIL": "alerts@gmail.com",
             "SMTP_PORT": "587",
-            "SMTP_USE_STARTTLS": "true",
         }
         smtp = MagicMock()
         smtp.__enter__.return_value = smtp
@@ -619,7 +744,7 @@ class NotificationProviderTests(unittest.TestCase):
         ) as smtp_factory:
             result = notifications.send_login_email("account@example.test", self.login_time)
 
-        self.assertEqual(result["status"], "Sent")
+        self.assertTrue(result)
         smtp_factory.assert_called_once_with("smtp.gmail.com", 587, timeout=10)
         smtp.starttls.assert_called_once()
         smtp.login.assert_called_once_with("alerts@gmail.com", "real-app-password")
@@ -628,8 +753,9 @@ class NotificationProviderTests(unittest.TestCase):
         settings = {
             "SMTP_HOST": "smtp.example.test",
             "SMTP_PORT": "587",
+            "SMTP_USER": "alerts@example.test",
+            "SMTP_PASSWORD": "test-smtp-password",
             "SMTP_FROM_EMAIL": "alerts@example.test",
-            "SMTP_USE_STARTTLS": "false",
         }
         smtp = MagicMock()
         smtp.__enter__.return_value = smtp
@@ -638,18 +764,17 @@ class NotificationProviderTests(unittest.TestCase):
             "notifications.smtplib.SMTP", return_value=smtp
         ):
             result = notifications.send_login_email(
-                "account@example.test", self.login_time, "Admin"
+                "account@example.test", self.login_time
             )
 
         message = smtp.send_message.call_args.args[0]
         content = message.get_body(preferencelist=("plain",)).get_content()
-        self.assertTrue(result["sent"])
+        self.assertTrue(result)
         self.assertEqual(
-            message["Subject"], "Login Alert - Database Management System"
+            message["Subject"], "Login Confirmation - Database Management System"
         )
         self.assertIn(
-            "Hello, your account (account@example.test) was logged in on "
-            "02 Dec 2026, 05:30 PM IST as Admin.",
+            "Your account login was recorded on 02 Dec 2026, 05:30 PM IST.",
             content,
         )
         self.assertNotIn("correct-password", content)
@@ -678,8 +803,9 @@ class NotificationProviderTests(unittest.TestCase):
     def test_registration_email_and_sms_include_ist_timestamp(self) -> None:
         settings = {
             "SMTP_HOST": "smtp.example.test",
+            "SMTP_USER": "alerts@example.test",
+            "SMTP_PASSWORD": "test-smtp-password",
             "SMTP_FROM_EMAIL": "alerts@example.test",
-            "SMTP_USE_STARTTLS": "false",
             "AWS_REGION": "ap-south-1",
             "SMS_DEFAULT_COUNTRY_CODE": "+91",
         }
@@ -704,8 +830,8 @@ class NotificationProviderTests(unittest.TestCase):
         )
         self.assertEqual(result["email"]["status"], "Sent")
         self.assertEqual(result["sms"]["status"], "Sent")
-        self.assertIn("was registered on", plain_email)
-        self.assertIn("role Admin", plain_email)
+        self.assertIn("Registration confirmation", plain_email)
+        self.assertIn("was recorded on", plain_email)
         self.assertIn("IST", plain_email)
         self.assertIn("was created as Admin on", sms_body)
         self.assertIn("new.user@example.test", sms_body)
@@ -775,8 +901,9 @@ class NotificationProviderTests(unittest.TestCase):
         settings = {
             "SMTP_HOST": "smtp.example.test",
             "SMTP_PORT": "587",
+            "SMTP_USER": "alerts@example.test",
+            "SMTP_PASSWORD": "test-smtp-password",
             "SMTP_FROM_EMAIL": "alerts@example.test",
-            "SMTP_USE_STARTTLS": "false",
         }
         smtp = MagicMock()
         smtp.__enter__.return_value = smtp
@@ -788,15 +915,15 @@ class NotificationProviderTests(unittest.TestCase):
             first = notifications.send_login_email(recipient, self.login_time)
             second = notifications.send_login_email(recipient, self.login_time)
 
-        self.assertTrue(first["sent"])
-        self.assertTrue(second["sent"])
+        self.assertTrue(first)
+        self.assertTrue(second)
         self.assertEqual(smtp_factory.call_count, 2)
         self.assertEqual(smtp.send_message.call_count, 2)
 
     def test_provider_configuration_uses_requested_environment_names(self) -> None:
         settings = {
             "SMTP_USER": "db-alerts@example.test",
-            "SMTP_PASS": "real-smtp-password",
+            "SMTP_PASSWORD": "real-smtp-password",
             "AWS_REGION": "us-east-1",
         }
         with patch.dict(os.environ, settings, clear=True):
@@ -811,7 +938,7 @@ class NotificationProviderTests(unittest.TestCase):
         settings = {
             "SMTP_HOST": "smtp.gmail.com",
             "SMTP_USER": "alerts@example.com",
-            "SMTP_PASS": "not-a-placeholder-password",
+            "SMTP_PASSWORD": "not-a-placeholder-password",
             "SMTP_FROM_EMAIL": "alerts@example.com",
         }
         with patch.dict(os.environ, settings, clear=True):
@@ -822,7 +949,7 @@ class NotificationProviderTests(unittest.TestCase):
     def test_example_credentials_are_not_reported_as_configured(self) -> None:
         settings = {
             "SMTP_USER": "your_email@gmail.com",
-            "SMTP_PASS": "your_16_char_gmail_app_password",
+            "SMTP_PASSWORD": "your_16_char_gmail_app_password",
             "AWS_REGION": "replace-with-aws-region",
         }
         with patch.dict(os.environ, settings, clear=True):
@@ -836,7 +963,7 @@ class NotificationProviderTests(unittest.TestCase):
     def test_replace_with_credentials_are_not_reported_as_configured(self) -> None:
         settings = {
             "SMTP_USER": "admin@example.com",
-            "SMTP_PASS": "REPLACE_WITH_NEW_16_CHAR_GMAIL_APP_PASSWORD",
+            "SMTP_PASSWORD": "REPLACE_WITH_NEW_16_CHAR_GMAIL_APP_PASSWORD",
             "SMTP_FROM_EMAIL": "admin@example.com",
             "AWS_REGION": "REPLACE_WITH_AWS_REGION",
         }

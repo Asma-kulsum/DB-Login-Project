@@ -29,6 +29,55 @@ _BLOCKED_SQLITE_ACTIONS = {
     sqlite3.SQLITE_PRAGMA,
     sqlite3.SQLITE_TRANSACTION,
 }
+_SAFE_SQLITE_FUNCTIONS = {
+    "abs",
+    "avg",
+    "char",
+    "coalesce",
+    "concat",
+    "concat_ws",
+    "count",
+    "date",
+    "datetime",
+    "glob",
+    "group_concat",
+    "hex",
+    "ifnull",
+    "instr",
+    "julianday",
+    "length",
+    "likelihood",
+    "like",
+    "likely",
+    "lower",
+    "ltrim",
+    "max",
+    "min",
+    "nullif",
+    "printf",
+    "quote",
+    "replace",
+    "round",
+    "rtrim",
+    "sign",
+    "soundex",
+    "strftime",
+    "time",
+    "sqlite_compileoption_get",
+    "sqlite_compileoption_used",
+    "sqlite_source_id",
+    "sqlite_version",
+    "substr",
+    "substring",
+    "sum",
+    "total",
+    "trim",
+    "typeof",
+    "unicode",
+    "unixepoch",
+    "unlikely",
+    "upper",
+}
 _ALLOWED_SQLITE_ACTIONS = {
     sqlite3.SQLITE_SELECT,
     sqlite3.SQLITE_INSERT,
@@ -70,8 +119,11 @@ def _open_workspace(user_id: int) -> sqlite3.Connection:
             return sqlite3.SQLITE_DENY
         if action == sqlite3.SQLITE_FUNCTION:
             function_name = (argument_two or argument_one or "").lower()
-            if function_name in {"load_extension", "readfile", "writefile"}:
-                return sqlite3.SQLITE_DENY
+            return (
+                sqlite3.SQLITE_OK
+                if function_name in _SAFE_SQLITE_FUNCTIONS
+                else sqlite3.SQLITE_DENY
+            )
         if action in _ALLOWED_SQLITE_ACTIONS:
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
@@ -186,7 +238,7 @@ def execute_user_sql(user_id: int, statement: str) -> SQLQueryResponse:
         raise ValueError(
             "Use one SELECT, CREATE, ALTER, DROP, INSERT, UPDATE, or DELETE statement."
         )
-    if match.group(1).upper() in {"INSERT", "UPDATE", "CREATE", "ALTER"}:
+    if match.group(1).upper() != "SELECT":
         _check_workspace_size(user_id)
 
     deadline = time.monotonic() + _QUERY_TIMEOUT_SECONDS
